@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wigilia klasowa — Składki</title>
+  <style>
+    :root { --bg:#0f1419; --card:#182028; --card2:#1f2a35; --text:#eef3f7; --muted:#9fb0c0; --accent:#2ecc71; --soft:rgba(46,204,113,.16); --border:rgba(255,255,255,.1); }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); padding:16px; }
+    .wrap { max-width:780px; margin:0 auto; }
+    .kpi { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:12px 0; }
+    .box { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px; }
+    .bar { height:10px; background:var(--card2); border-radius:999px; overflow:hidden; margin:8px 0 14px; }
+    .fill { height:100%; width:0; background:var(--accent); }
+    .row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+    input,select,button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:9px 11px; font-size:15px; }
+    button { cursor:pointer; font-weight:600; }
+    button.ok { background:var(--accent); color:#07140b; border:none; }
+    .item { display:flex; align-items:center; gap:10px; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+    .item.paid { background:var(--soft); border-color:rgba(46,204,113,.4); }
+    .item input[type=checkbox] { width:22px; height:22px; accent-color:var(--accent); }
+    .name { flex:1; font-weight:600; }
+    .note { width:130px; font-size:13px; padding:6px 8px; background:var(--card2); }
+    @media(max-width:560px){ .kpi{grid-template-columns:repeat(2,1fr);} .note{width:100px;} }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h2 style="margin:0 0 4px">Wigilia — składki</h2>
+  <div style="color:var(--muted);font-size:13px" id="status">Zapis lokalny w Safari</div>
+
+  <div class="row" style="margin-top:10px">
+    <label style="display:flex;align-items:center;gap:6px;color:var(--muted)">Składka: <input id="fee" type="number" min="0" style="width:84px"></label>
+    <input id="q" type="search" placeholder="Szukaj..." style="flex:1;min-width:140px">
+    <select id="filter">
+      <option value="all">Wszyscy</option>
+      <option value="unpaid">Nieopłaceni</option>
+      <option value="paid">Opłaceni</option>
+    </select>
+  </div>
+
+  <div class="kpi">
+    <div class="box"><div style="color:var(--muted);font-size:12px">Wpłaciło</div><b id="kCount">0/0</b></div>
+    <div class="box"><div style="color:var(--muted);font-size:12px">Zebrano</div><b id="kSum">0 zł</b></div>
+    <div class="box"><div style="color:var(--muted);font-size:12px">Brakuje</div><b id="kMiss">0 zł</b></div>
+    <div class="box"><div style="color:var(--muted);font-size:12px">Cel</div><b id="kGoal">0 zł</b></div>
+  </div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+
+  <div class="row">
+    <button class="ok" id="copy">Kopiuj dłużników</button>
+    <button id="expJson">Kopia JSON</button>
+    <button id="impJson">Wczytaj JSON</button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button id="reset">Reset</button>
+  </div>
+
+  <div id="list"></div>
+</div>
+<script>
+const KEY="wigilia_gh_v1";
+const NAMES=["Baran Bartek","Duchna Blanka","Filipek Gabriel","Frąckiewicz Szymon","Frelek Franek","Garwolińska Ewa","Grochal Gabrysia","Grzegórzółka Gosia","Jacak Konrad","Janakowski Szymon","Jaroń Nina","Jasinski Antoni","Jastrzębski Kamil","Kaczor Amelia","Lasota Tomek","Latuszek Kajetan","Lewandowska Gabriela","Leszek Piotr","Manowski Szymon","Miętus Maja","Miszta Piotr","Moch Zofia","Pacholec Natalia","Paduch Kuba","Paziewska Łucja","Pyra Bruno","Rosa Zuzanna","Ryszkowska Ala","Serek Bartek","Sobiecki Kuba","Sobkowicz Krzysztof","Szoch Igor","Wrona Kacper","Zadrożny Bartek"];
+
+function load(){
+  try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(Array.isArray(d.people))return d;}}catch{}
+  try{if(window.name.startsWith("WIGILIA:")){const d=JSON.parse(window.name.slice(8));if(Array.isArray(d.people))return d;}}catch{}
+  return {fee:10,saved:"",people:NAMES.map((name,id)=>({id,name,paid:false,note:""}))};
+}
+let state=load();
+function save(){
+  state.saved=new Date().toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"});
+  const s=JSON.stringify(state);
+  try{localStorage.setItem(KEY,s);}catch{}
+  try{window.name="WIGILIA:"+s;}catch{}
+  document.getElementById("status").textContent="Zapisano o "+state.saved+" (tylko to Safari)";
+}
+function render(){
+  const fee=Math.max(0,Number(state.fee)||0);
+  document.getElementById("fee").value=fee;
+  const q=document.getElementById("q").value.trim().toLowerCase();
+  const f=document.getElementById("filter").value;
+  const paidN=state.people.filter(p=>p.paid).length;
+  const total=state.people.length;
+  document.getElementById("kCount").textContent=`${paidN}/${total}`;
+  document.getElementById("kSum").textContent=`${paidN*fee} zł`;
+  document.getElementById("kMiss").textContent=`${(total-paidN)*fee} zł`;
+  document.getElementById("kGoal").textContent=`${total*fee} zł`;
+  document.getElementById("fill").style.width=(total?Math.round(paidN/total*100):0)+"%";
+
+  const list=document.getElementById("list");
+  list.innerHTML="";
+  state.people
+    .filter(p=> (f==="all" || (f==="paid"&&p.paid) || (f==="unpaid"&&!p.paid)) && (!q || p.name.toLowerCase().includes(q) || (p.note||"").toLowerCase().includes(q)))
+    .forEach(p=>{
+      const el=document.createElement("div");
+      el.className="item"+(p.paid?" paid":"");
+      const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=p.paid;
+      cb.onchange=()=>{p.paid=cb.checked;save();render();};
+      const name=document.createElement("span"); name.className="name"; name.textContent=p.name;
+      const note=document.createElement("input"); note.className="note"; note.placeholder="BLIK/gotówka"; note.value=p.note||"";
+      note.oninput=()=>{p.note=note.value;save();};
+      el.append(cb,name,note); list.appendChild(el);
+    });
+}
+document.getElementById("fee").oninput=e=>{state.fee=Math.max(0,Number(e.target.value)||0);save();render();};
+document.getElementById("q").oninput=render;
+document.getElementById("filter").onchange=render;
+document.getElementById("copy").onclick=async()=>{
+  const d=state.people.filter(p=>!p.paid).map(p=>p.name);
+  const t=d.length?"Nie wpłacili:\n- "+d.join("\n- "):"Wszyscy wpłacili.";
+  try{await navigator.clipboard.writeText(t);alert("Skopiowano");}catch{prompt("Kopiuj:",t);}
+};
+document.getElementById("expJson").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));
+  a.download="wigilia-backup.json"; a.click();
+};
+const file=document.getElementById("file");
+document.getElementById("impJson").onclick=()=>file.click();
+file.onchange=async()=>{
+  try{const d=JSON.parse(await file.files[0].text());if(Array.isArray(d.people)){state=d;save();render();alert("Wczytano");}}catch{alert("Błędny plik");}
+  file.value="";
+};
+document.getElementById("reset").onclick=()=>{if(confirm("Wyczyścić wpłaty?")){state.people.forEach(p=>p.paid=false);save();render();}};
+save(); render();
+</script>
+</body>
+</html>
